@@ -1,0 +1,237 @@
+{
+  "_comment": "sidecar 示例：承载『时间线里没有、但报告需要』的信息。所有键都可选；缺失即触发章节降级。数字必须来自可追溯的原始日志，不得推测。",
+  "run": {
+    "id": "f37d00ed",
+    "title": "11 月 20 日 17:10 月度报告",
+    "kind": "squad",
+    "taskId": "task:b3e56d88-4d3e-4ca0-8a20-15a312aa02a5",
+    "roomId": "7285f857-a537-4dd3-8258-eadd49bbbfa6",
+    "commit": "9c7eb7c",
+    "dirty": true,
+    "version": {
+      "execution": "team-v3",
+      "tools": "tools-v3",
+      "measurement": "1",
+      "configDigest": "011c3631"
+    },
+    "outcome": {
+      "status": "published",
+      "checked": false,
+      "deliveredChars": 12595,
+      "artifacts": [
+        "《2026年10月月报.md》"
+      ]
+    }
+  },
+  "meta": {
+    "source": "team.sqlite → web_events（1361 条原始事件 → 197 条人可读事件）",
+    "rawEventCount": 1361,
+    "trustBoundary": [
+      "原始日志未记录 llm request.messages，无法逐请求还原提示词内容",
+      "原始日志未记录 costUsd 与模型单价，无法给出金额，只能给 token 结构与折扣敏感性"
+    ],
+    "timelineRef": "reports/run-f37d00ed-timeline.md",
+    "pairingNote": "模型请求按 (workId, attempt, requestId) 配对 model.transport 与 model.usage；工具按同一 work 内 tool-start / tool-result 出现顺序配对；__initial_reserved_request__ 为每个 work 的首次预留请求。",
+    "clock": "web_events.at（epoch ms），与 monotonicMs 差 < 1 ms",
+    "crossChecked": true,
+    "phasesInferred": true,
+    "wasteDetail": {
+      "fetch-detour": "返回 242 字符登录页「欢迎使用语雀」，随后全部改用 `yuque show doc`",
+      "tool-failures": "沙箱拒绝 `/bin/ps`、`/private/var/select/sh`、`/etc/protocols`（Go runtime 读 `/etc/protocols` 直接 panic）"
+    },
+    "wasteItems": [
+      {
+        "id": "dup-acquisition",
+        "label": "1 次重复图片采集",
+        "quant": "builder-2 `local:8` 与 `local:10` 复用同一 acquisition hash `047398aa…`",
+        "impact": "同一张图两次下载 / 两次 OCR",
+        "evidenceRef": "web_events receipts.acquisitionHash"
+      }
+    ],
+    "risks": [
+      "本次无 check work、无 delivery.checked：delivery.submitted → delivery.published 之间没有独立核检，验收职责由 owner 自述的「补做一次核查（下载原图 + 独立 OCR）」承担 —— 是否为 commit 9c7eb7c（#77）的预期行为，需产品侧裁决。",
+      "历史四次 run 的任务与模型配比不同，§09 只能看趋势，不是改动前后的对照实验。"
+    ]
+  },
+  "phaseLabels": {
+    "interpretation": "解释输入",
+    "assistance": "并行调研",
+    "discussionSummary": "讨论汇总",
+    "owner": "主笔交付"
+  },
+  "worksLabel": {
+    "E1:interpretation:1": {
+      "label": "产出 8 篇执行 spec"
+    },
+    "E1:assistance:2": {
+      "label": "文档 1",
+      "note": "19 次 OCR"
+    },
+    "E1:assistance:3": {
+      "label": "文档 2"
+    },
+    "E1:assistance:4": {
+      "label": "文档 3",
+      "note": "node -e 批量 OCR 3 轮"
+    },
+    "E1:assistance:5": {
+      "label": "文档 4"
+    },
+    "E1:assistance:8": {
+      "label": "文档 5"
+    },
+    "E1:assistance:10": {
+      "label": "文档 6"
+    },
+    "E1:assistance:12": {
+      "label": "文档 7"
+    },
+    "E1:assistance:14": {
+      "label": "文档 8"
+    },
+    "E1:discussionSummary:19": {
+      "label": "8 份答案合成 1 份"
+    },
+    "E1:owner:22": {
+      "label": "12,595 字符月报"
+    }
+  },
+  "members": {
+    "A": {
+      "label": "A（owner）"
+    },
+    "B": {
+      "label": "B"
+    }
+  },
+  "toolStageTotals": {
+    "_source": "web_events 逐事件配对：tool-start→processStarted→processFinished→tool-result",
+    "cliCount": 64,
+    "cliTotal": 235.5,
+    "prepare": 127.0,
+    "run": 101.1,
+    "result": 7.3,
+    "builtinCount": 8,
+    "builtinTotal": 17.5,
+    "prepareMean": 1.98,
+    "prepareP90": 4.63,
+    "prepareMax": 17.66
+  },
+  "toolClaimStats": {
+    "operations": 69,
+    "claims": 86,
+    "prepares": 81,
+    "executed": 64,
+    "replayed": 17
+  },
+  "approvalWaitSeconds": 9.53,
+  "history": [
+    {
+      "run": "976a6622",
+      "date": "11-19 10:34",
+      "commit": "73649ad",
+      "wall": 1207.4,
+      "requests": 105,
+      "tools": 53,
+      "works": 12,
+      "input": 10907049,
+      "hitRate": null,
+      "freshInput": 10907049,
+      "output": 163873
+    },
+    {
+      "run": "345aa8fc",
+      "date": "11-19 17:50",
+      "commit": "534b445",
+      "wall": 1282.2,
+      "requests": 86,
+      "tools": 41,
+      "works": 15,
+      "input": 4745388,
+      "hitRate": 47.4,
+      "freshInput": 2496428,
+      "output": 179849
+    },
+    {
+      "run": "073c9bae",
+      "date": "11-20 15:47",
+      "commit": "00d57e5",
+      "wall": 1294.6,
+      "requests": 115,
+      "tools": 47,
+      "works": 12,
+      "input": 8073986,
+      "hitRate": 73.9,
+      "freshInput": 2110210,
+      "output": 180787
+    },
+    {
+      "run": "f37d00ed",
+      "date": "11-20 17:10",
+      "commit": "9c7eb7c",
+      "current": true,
+      "wall": 544.5,
+      "requests": 83,
+      "tools": 64,
+      "works": 11,
+      "input": 4252252,
+      "hitRate": 43.8,
+      "freshInput": 2387804,
+      "output": 125847
+    }
+  ],
+  "cost": {
+    "currency": null,
+    "unitPrices": null,
+    "cacheReadFactor": [
+      0,
+      0.1,
+      0.25
+    ]
+  },
+  "sourceEvidence": [
+    {
+      "id": "cache-prefix-unstable",
+      "kind": "code",
+      "ref": "src/model-adapter.ts:493-499",
+      "text": "每次请求都在 messages[2] 位置重新插入易变观测（tool_inventory / tool_guidance / shared_tool_knowledge / shared_tool_experiences / coordination_view），前缀从第 3 条消息起就不稳定，只能命中 messages[0..1]"
+    },
+    {
+      "id": "receipt-reprojection",
+      "kind": "code",
+      "ref": "src/receipt-projection.ts:123",
+      "text": "除最新一条外的工具结果被重新投影成 bodyIncluded:false 卡片，尾段前缀继续被打断"
+    },
+    {
+      "id": "cache-key-openai-only",
+      "kind": "code",
+      "ref": "src/model-adapter.ts:468-469",
+      "text": "只在 hostname === api.openai.com 时计算 prompt_cache_key，其余服务只依赖供应商自动前缀缓存"
+    }
+  ],
+  "overrides": {
+    "metrics": [
+      {
+        "name": "延迟 p90 / p99",
+        "templateValue": "p90 24.80 s / p99 156.4 s",
+        "reportValue": "p90 20.04 s / p99 85.54 s",
+        "scope": "报告口径只取 deepseek 的 78 次请求（排除 5 次 qwen）",
+        "resolution": "图表与分位数采用全 83 次口径（最近秩法）；差异在 §04 注释与页脚同时披露"
+      },
+      {
+        "name": "工具调用次数",
+        "templateValue": "72 次（端到端 253.0 s）",
+        "reportValue": "64 次",
+        "scope": "报告口径只统计真正落本地进程的 CLI，排除 3 次 web_fetch + 3 次 discoverHost + 2 次 readEvidence",
+        "resolution": "两个口径并列展示：72 次为 tool-start→tool-result 全量，64 次为 CLI 进程数"
+      },
+      {
+        "name": "tesseract OCR 次数",
+        "templateValue": "26 次 / 56.1 s（含 1 次 --list-langs 探测）",
+        "reportValue": "25 次 / 53.5 s",
+        "scope": "报告口径排除了语言包探测调用",
+        "resolution": "本页按日志全量统计，差异在页脚披露"
+      }
+    ]
+  }
+}
