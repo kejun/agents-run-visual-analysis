@@ -1,0 +1,27 @@
+{"ts": 1763629833.187, "type": "run.started", "member": "facilitator"}
+{"ts": 1763629833.187, "type": "work.started", "member": "facilitator", "workId": "E1:interpretation:1", "kind": "interpretation"}
+{"ts": 1763629833.197, "type": "model.transport", "member": "facilitator", "workId": "E1:interpretation:1", "requestId": "r1", "model": "deepseek-v4.1-flash-1017"}
+{"ts": 1763629837.387, "type": "model.usage", "member": "facilitator", "workId": "E1:interpretation:1", "requestId": "r1", "model": "deepseek-v4.1-flash-1017", "input": 4537, "cacheRead": 3072, "output": 3622}
+{"ts": 1763629837.487, "type": "work.result", "member": "facilitator", "workId": "E1:interpretation:1", "kind": "interpretation", "code": "OK", "accepted": true}
+{"ts": 1763629837.5870001, "type": "work.started", "member": "builder-1", "workId": "E1:assistance:2", "kind": "assistance"}
+{"ts": 1763629837.5870001, "type": "local.claimed", "member": "builder-1", "workId": "E1:assistance:2"}
+{"ts": 1763629837.687, "type": "tool-start", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t1", "tool": "bash", "cmd": "yuque --help"}
+{"ts": 1763629837.787, "type": "local.approvalRequired", "member": "builder-1", "workId": "E1:assistance:2", "opId": "op1"}
+{"ts": 1763629839.887, "type": "local.approvalDecision", "member": "builder-1", "workId": "E1:assistance:2", "opId": "op1", "approveSession": true}
+{"ts": 1763629839.987, "type": "processStarted", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t1"}
+{"ts": 1763629840.5870001, "type": "processFinished", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t1", "exitCode": 0}
+{"ts": 1763629840.687, "type": "tool-result", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t1", "ok": true}
+{"ts": 1763629840.787, "type": "model.transport", "member": "builder-1", "workId": "E1:assistance:2", "requestId": "r2", "model": "deepseek-v4.1-flash-1017"}
+{"ts": 1763629842.287, "type": "model.usage", "member": "builder-1", "workId": "E1:assistance:2", "requestId": "r2", "model": "deepseek-v4.1-flash-1017", "input": 11992, "cacheRead": 4096, "output": 420}
+{"ts": 1763629842.387, "type": "tool-start", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t2", "tool": "web_fetch", "url": "https://yuque.example.com/x/y/z"}
+{"ts": 1763629847.787, "type": "tool-result", "member": "builder-1", "workId": "E1:assistance:2", "toolCallId": "t2", "ok": false}
+{"ts": 1763629847.887, "type": "model.transport", "member": "builder-1", "workId": "E1:assistance:2", "requestId": "r3", "model": "deepseek-v4.1-flash-1017"}
+{"ts": 1763629864.0870001, "type": "model.usage", "member": "builder-1", "workId": "E1:assistance:2", "requestId": "r3", "model": "deepseek-v4.1-flash-1017", "input": 68527, "cacheRead": 13056, "output": 11881}
+{"ts": 1763629864.187, "type": "work.result", "member": "builder-1", "workId": "E1:assistance:2", "kind": "assistance", "code": "OK", "accepted": true}
+{"ts": 1763629864.287, "type": "work.started", "member": "A", "workId": "E1:owner:9", "kind": "owner"}
+{"ts": 1763629864.387, "type": "model.transport", "member": "A", "workId": "E1:owner:9", "requestId": "r4", "model": "qwen4-max"}
+{"ts": 1763629893.187, "type": "model.usage", "member": "A", "workId": "E1:owner:9", "requestId": "r4", "model": "qwen4-max", "input": 175827, "cacheRead": 167293, "output": 10115}
+{"ts": 1763629893.287, "type": "work.result", "member": "A", "workId": "E1:owner:9", "kind": "owner", "code": "OK", "accepted": true}
+{"ts": 1763629893.387, "type": "delivery.submitted", "member": "A", "workId": "E1:owner:9"}
+{"ts": 1763629893.387, "type": "delivery.published", "member": "A", "workId": "E1:owner:9"}
+{"ts": 1763629893.487, "type": "run.finished", "member": "facilitator"}
