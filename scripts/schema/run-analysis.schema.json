@@ -1,0 +1,263 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://ideagoal.local/schemas/run-analysis/1.0.json",
+  "title": "Agent Run Analysis 输入契约 v1.0",
+  "description": "run 级执行日志的规范化中间表示。所有时间字段统一为『相对 run.startedAt 的秒数』（float，>=0，保留 3 位小数即可）；所有 token 字段为绝对整数；所有比率字段为百分数（0-100）。缺失数据一律用 null 或省略，禁止用 0 填充——下游按 null 触发章节降级。",
+  "type": "object",
+  "required": ["schemaVersion", "run", "members"],
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "enum": ["1.0"],
+      "description": "契约版本。破坏性变更时递增主版本。"
+    },
+    "meta": {
+      "type": "object",
+      "description": "溯源信息，用于页脚『口径与配对』。",
+      "additionalProperties": true,
+      "properties": {
+        "source": { "type": ["string", "null"], "description": "原始日志路径或表名，如 team.sqlite → web_events" },
+        "parser": { "type": ["string", "null"], "description": "适配器标识，如 from_timeline_md@1.0" },
+        "generatedAt": { "type": ["string", "null"], "format": "date-time" },
+        "rawEventCount": { "type": ["integer", "null"], "minimum": 0, "description": "规范化前的原始事件条数" },
+        "eventCount": { "type": ["integer", "null"], "minimum": 0, "description": "规范化后的事件条数" },
+        "trustBoundary": {
+          "type": "array", "items": { "type": "string" },
+          "description": "原始日志未记录、因此无法还原的内容。会原样进入页脚缺口清单。"
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["id", "startedAt", "endedAt", "spanSeconds"],
+      "additionalProperties": true,
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "run 短标识，如 f37d00ed" },
+        "title": { "type": ["string", "null"], "description": "人类可读任务名，如『11 月 20 日 17:10 月度报告』" },
+        "kind": { "type": "string", "enum": ["squad", "single", "unknown"], "default": "unknown", "description": "squad=多成员协作，single=单 agent。影响泳道图与并发分析。" },
+        "taskId": { "type": ["string", "null"] },
+        "roomId": { "type": ["string", "null"] },
+        "commit": { "type": ["string", "null"], "description": "被测代码 commit 短哈希" },
+        "dirty": { "type": ["boolean", "null"], "description": "工作区是否有未提交改动" },
+        "version": {
+          "type": ["object", "null"], "additionalProperties": { "type": "string" },
+          "description": "组件版本键值对，如 {\"team\":\"team-v3\",\"tools\":\"tools-v3\"}"
+        },
+        "startedAt": { "type": ["string", "null"], "format": "date-time", "description": "首事件墙钟时间（含时区）；null=日志未记录日期，页头退化为相对时间并声明缺口" },
+        "endedAt": { "type": ["string", "null"], "format": "date-time", "description": "末事件墙钟时间（含时区）；同上" },
+        "spanSeconds": { "type": "number", "exclusiveMinimum": 0, "description": "墙钟总秒数 = endedAt - startedAt" },
+        "outcome": {
+          "type": ["object", "null"],
+          "additionalProperties": true,
+          "properties": {
+            "status": { "type": ["string", "null"], "description": "终态，如 published / failed / cancelled" },
+            "checked": { "type": ["boolean", "null"], "description": "是否经过独立核查（check work / delivery.checked）。null=日志未记录，false=确认未核查（触发风险规则）" },
+            "deliveredChars": { "type": ["integer", "null"], "minimum": 0, "description": "交付正文字符数，用于算『每字符 token 成本』" },
+            "artifacts": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "members": {
+      "type": "array", "minItems": 1,
+      "description": "参与执行的成员（agent 或人）。单 agent run 只放一项。",
+      "items": {
+        "type": "object", "required": ["id"], "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "与 requests/tools/works 里的 member 字段一致" },
+          "label": { "type": ["string", "null"], "description": "展示名，缺省用 id" },
+          "role": { "type": ["string", "null"], "description": "facilitator / owner / builder / reviewer 等，用于泳道排序与叙述" },
+          "model": { "type": ["string", "null"], "description": "该成员主用模型别名" },
+          "kind": { "type": "string", "enum": ["agent", "human"], "default": "agent" },
+          "order": { "type": ["integer", "null"], "description": "泳道显示顺序，缺省按 id 字典序" }
+        }
+      }
+    },
+    "phases": {
+      "type": ["array", "null"],
+      "description": "串行阶段划分（如 解释→并行调研→汇总→主笔）。缺失时由 works 聚类推断，推断不出则跳过阶段份额章节。start/end 为相对秒。",
+      "items": {
+        "type": "object", "required": ["label", "start", "end"], "additionalProperties": true,
+        "properties": {
+          "id": { "type": ["string", "null"] },
+          "label": { "type": "string", "minLength": 1, "description": "展示名，如『并行调研』" },
+          "index": { "type": ["string", "null"], "description": "序号字形，如 ①②③④；缺省自动生成" },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "concurrency": { "type": ["integer", "null"], "minimum": 1, "description": "该阶段并行成员数，用于『N 人无任务』类叙述；缺省由区间重叠计算" }
+        }
+      }
+    },
+    "works": {
+      "type": ["array", "null"],
+      "description": "work item（任务单元）。是泳道图与构成图的主键。",
+      "items": {
+        "type": "object", "required": ["id", "member", "start", "end"], "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "description": "如 E1:assistance:2" },
+          "shortId": { "type": ["string", "null"], "description": "去掉前缀后的展示名，如 assistance:2；缺省自动裁剪" },
+          "label": { "type": ["string", "null"], "description": "业务含义，如『文档 1』" },
+          "kind": { "type": ["string", "null"], "description": "interpretation / assistance / discussionSummary / owner / check 等" },
+          "member": { "type": "string", "description": "必须能在 members[].id 中找到" },
+          "phase": { "type": ["string", "null"], "description": "所属 phases[].id" },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": "number", "minimum": 0 },
+          "note": { "type": ["string", "null"], "description": "补充说明，如『19 次 OCR』" },
+          "accepted": { "type": ["boolean", "null"] }
+        }
+      }
+    },
+    "requests": {
+      "type": ["array", "null"],
+      "description": "逐次模型请求。dur/end 二选一必填（end 优先）；token 三项全缺则 token 与缓存章节整体降级。",
+      "items": {
+        "type": "object", "required": ["member"], "additionalProperties": true,
+        "properties": {
+          "seq": { "type": ["integer", "null"], "description": "原始事件序号，用于回溯定位" },
+          "member": { "type": "string" },
+          "work": { "type": ["string", "null"] },
+          "attempt": { "type": ["string", "null"], "description": "成员内第几次请求，如 model:4" },
+          "model": { "type": ["string", "null"], "description": "模型别名，用于分模型聚合" },
+          "provider": { "type": ["string", "null"], "description": "服务商或网关域名，用于判断是否支持 prompt_cache_key" },
+          "start": { "type": "number", "minimum": 0, "description": "transport 发起时刻（相对秒）" },
+          "end": { "type": ["number", "null"], "minimum": 0, "description": "usage 落库时刻（相对秒）" },
+          "dur": { "type": ["number", "null"], "minimum": 0, "description": "请求耗时秒；有 end 时可省略" },
+          "input": { "type": ["integer", "null"], "minimum": 0, "description": "输入 token 总量（含命中部分）" },
+          "cacheRead": { "type": ["integer", "null"], "minimum": 0, "description": "命中缓存前缀的输入 token；null=日志未记录（≠0）" },
+          "output": { "type": ["integer", "null"], "minimum": 0 },
+          "coldStart": { "type": ["boolean", "null"], "description": "是否冷启动（如 __initial_reserved_request__ 或 prompt_cache_key 缺失导致的全量重发）" },
+          "ok": { "type": ["boolean", "null"] },
+          "note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "tools": {
+      "type": ["array", "null"],
+      "description": "逐次工具调用，start=tool-start，end=tool-result。stage 三段用于管线分解；缺 stage 时该图退化为单条。",
+      "items": {
+        "type": "object", "required": ["member"], "additionalProperties": true,
+        "properties": {
+          "seq": { "type": ["integer", "null"] },
+          "member": { "type": "string" },
+          "work": { "type": ["string", "null"] },
+          "kind": { "type": ["string", "null"], "enum": ["cli", "builtin", "http", "mcp", null], "description": "cli=落本地进程；其余不落进程。影响管线分解口径。" },
+          "tool": { "type": ["string", "null"], "description": "工具名，如 web_fetch / discoverHost" },
+          "cmd": { "type": ["string", "null"], "description": "命令行或 URL 原文（截断到 200 字符）" },
+          "target": { "type": ["string", "null"], "description": "执行结果标记，如 succeeded / failed" },
+          "start": { "type": "number", "minimum": 0 },
+          "end": { "type": ["number", "null"], "minimum": 0 },
+          "dur": { "type": ["number", "null"], "minimum": 0, "description": "端到端秒数（含审批与 prepare）" },
+          "stage": {
+            "type": ["object", "null"],
+            "description": "端到端时间的三段拆分，单位秒，三段和应≈dur（差额计入校验容差）。",
+            "additionalProperties": false,
+            "properties": {
+              "prepare": { "type": ["number", "null"], "minimum": 0, "description": "tool-start → processStarted：调度/审批/prepare" },
+              "run": { "type": ["number", "null"], "minimum": 0, "description": "processStarted → processFinished：进程真正运行" },
+              "result": { "type": ["number", "null"], "minimum": 0, "description": "processFinished → tool-result：结果回传" }
+            }
+          },
+          "claims": { "type": ["integer", "null"], "minimum": 0, "description": "该操作被 local.claimed 领取的次数；>1 说明审批重放" },
+          "prepares": { "type": ["integer", "null"], "minimum": 0 },
+          "approvalWait": { "type": ["number", "null"], "minimum": 0, "description": "人工审批等待秒数" },
+          "ok": { "type": ["boolean", "null"], "description": "false=沙箱失败/命令失败，触发浪费规则" },
+          "note": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "events": {
+      "type": ["array", "null"],
+      "description": "关键时点时间线（里程碑级，建议 <=25 条）。缺失时由 run 起止 + works 起止 + 失败工具自动生成。",
+      "items": {
+        "type": "object", "required": ["at", "text"], "additionalProperties": true,
+        "properties": {
+          "at": { "type": "number", "minimum": 0, "description": "相对秒" },
+          "clock": { "type": ["string", "null"], "description": "墙钟展示串，如 17:10:33.187" },
+          "kind": { "type": "string", "enum": ["milestone", "ok", "warn", "fail"], "default": "ok", "description": "决定圆点样式：milestone=实心墨点，ok=灰边空心，warn=浅红，fail=实心红" },
+          "text": { "type": "string", "minLength": 1 },
+          "detail": { "type": ["string", "null"] },
+          "elapsed": { "type": ["number", "null"], "description": "展示用累计秒数，缺省用 at" }
+        }
+      }
+    },
+    "history": {
+      "type": ["array", "null"],
+      "description": "历史 run 对照（含当前 run，current=true 标记）。少于 2 条则跳过历史对比章节。",
+      "items": {
+        "type": "object", "required": ["run"], "additionalProperties": true,
+        "properties": {
+          "run": { "type": "string" },
+          "date": { "type": ["string", "null"] },
+          "commit": { "type": ["string", "null"] },
+          "current": { "type": ["boolean", "null"], "description": "是否为本次 run；缺省按 run id 匹配 run.id 推断" },
+          "wall": { "type": ["number", "null"], "minimum": 0 },
+          "requests": { "type": ["integer", "null"], "minimum": 0 },
+          "tools": { "type": ["integer", "null"], "minimum": 0 },
+          "works": { "type": ["integer", "null"], "minimum": 0 },
+          "input": { "type": ["integer", "null"], "minimum": 0 },
+          "hitRate": { "type": ["number", "null"], "minimum": 0, "maximum": 100, "description": "百分数；null=该 run 未上报缓存字段" },
+          "freshInput": { "type": ["integer", "null"], "minimum": 0, "description": "全价输入 = input - cacheRead" },
+          "output": { "type": ["integer", "null"], "minimum": 0 }
+        }
+      }
+    },
+    "cost": {
+      "type": ["object", "null"],
+      "description": "成本口径。unitPrices 为 null 时禁止输出任何金额，只输出 token 结构与 cacheReadFactor 敏感性区间。",
+      "additionalProperties": true,
+      "properties": {
+        "currency": { "type": ["string", "null"] },
+        "unitPrices": {
+          "type": ["object", "null"],
+          "description": "如 {\"deepseek-v4.1\":{\"input\":0.14,\"cacheRead\":0.014,\"output\":0.28}}，单位=每百万 token",
+          "additionalProperties": { "type": "object" }
+        },
+        "cacheReadFactor": {
+          "type": ["array", "null"], "items": { "type": "number", "minimum": 0, "maximum": 1 },
+          "description": "缓存读折扣 k 的假设区间，如 [0, 0.1, 0.25]；用于画敏感性而非给结论"
+        }
+      }
+    },
+    "sourceEvidence": {
+      "type": ["array", "null"],
+      "description": "机制类结论的证据指针。没有证据的机制解释不允许写进报告（只能写成假设并标注）。",
+      "items": {
+        "type": "object", "required": ["id", "ref"], "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "description": "被 rules 引用，如 cache-prefix-unstable" },
+          "kind": { "type": "string", "enum": ["code", "log", "doc", "measurement"] },
+          "ref": { "type": "string", "description": "文件:行号 或 事件名 或 文档路径" },
+          "text": { "type": ["string", "null"], "description": "证据摘要" }
+        }
+      }
+    },
+    "overrides": {
+      "type": ["object", "null"],
+      "description": "人工口径覆盖。当已有分析报告的口径与重算值不同（如分位数只取某模型子集），在此声明，模板会同时展示两个口径并标注差异，不会静默采用任何一方。",
+      "additionalProperties": true,
+      "properties": {
+        "narrative": {
+          "type": ["object", "null"],
+          "description": "按章节 id 覆盖文案，如 {\"tokens\":\"...\"}；仅允许覆盖措辞，不允许覆盖数字"
+        },
+        "metrics": {
+          "type": ["array", "null"],
+          "description": "口径差异声明列表",
+          "items": {
+            "type": "object", "required": ["name", "templateValue", "reportValue"],
+            "properties": {
+              "name": { "type": "string" },
+              "templateValue": { "type": ["string", "number"] },
+              "reportValue": { "type": ["string", "number"] },
+              "scope": { "type": ["string", "null"], "description": "报告口径的取数范围，如『仅 deepseek 78 次』" },
+              "resolution": { "type": ["string", "null"], "description": "页面采用哪个口径及原因" }
+            }
+          }
+        },
+        "recommendations": { "type": ["array", "null"], "items": { "type": "object" } },
+        "sectionOrder": { "type": ["array", "null"], "items": { "type": "string" } }
+      }
+    }
+  }
+}
