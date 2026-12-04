@@ -1,67 +1,45 @@
 # agents-run-visual-analysis · 模板规范 v1.0
 
-> 把「一次 agent run 的原始日志」变成「一份可复核的运行分析报告」。
-> 本文件是这套模板的**唯一规范来源**：输入契约、可视化约束、报告结构、分析口径、验收门禁都在这里定死。
-> 代码实现（`core/` `viz/` `adapters/`）与本文件冲突时，以本文件为准，并同步改代码。
+这里定义输入契约、指标口径、报告结构和自检标准。
+安装、依赖、可运行样例与命令参数见 [README](../README.md)。
 
----
+## 目录
 
-## 0. 快速开始
+- [0. 流水线](#workflow)
+- [1. 输入数据结构与降级](#input-contract)
+- [2. 可视化要求](#visual-design)
+- [3. 报告结构](#report-structure)
+- [4. 分析要点](#analysis-rules)
+- [5. 自检与回归](#qa)
+- [6. 扩展指南](#extensions)
+- [7. 目录结构与职责](#layout)
+- [8. 变更记录](#changelog)
 
-```bash
-SKILL=<本 skill 根目录>    # 安装后形如 /home/sandbox/workspace/skills/agents-run-visual-analysis
-                           # 草稿态形如 /home/sandbox/workspace/files/skills/agents-run-visual-analysis
+<a name="workflow"></a>
 
-# 入口 A：逐事件 markdown 时间线（最常用）
-bash $SKILL/scripts/run.sh \
-     --timeline run-f37d00ed-timeline.md \
-     --meta     $SKILL/scripts/example/meta.f37d00ed.json \
-     --date 2026-11-20 --tz +08:00 \
-     --out /home/sandbox/workspace/files/viz/report.html
+## 0. 流水线
 
-# 入口 B：原始事件流（web_events / agent-replay JSONL）
-bash $SKILL/scripts/run.sh --events events.jsonl --meta meta.json --out <可写目录>/report.html
+从仓库根目录执行 [README 中的快速开始](../README.md#quick-start)。
+使用自己的数据时从 `--timeline`、`--events`、`--contract` 中选一种，给文件路径加引号。
+输出目录须可写，可用 `--workdir` 分开放置 HTML 和 JSON。
 
-# 入口 C：已经有契约 JSON
-bash $SKILL/scripts/run.sh --contract input.json --out <可写目录>/report.html
-```
+| 步骤 | 处理内容 | 相关实现 |
+|---|---|---|
+| 1. 适配 | 原始日志转契约 JSON，按需合并 sidecar | `adapters/from_timeline_md.py`、`adapters/from_web_events.py` |
+| 2. 校验 | 结构与一致性交叉对账 | `core/validate.py` |
+| 3. 渲染 | 契约转单文件 HTML | `viz/build.py`、`core/metrics.py`、`core/rules.py`、`viz/charts.py` |
+| 4. 自检 | 自动检查最终 HTML | `viz/qa_check.py`，可选的 `diagram-design/scripts/self_check.py` |
 
-> **`--out` 必须指向可写目录**（用户目录或临时目录）。skill 安装后目录是只读的，
-> 流水线会在 `--out` 同目录写 `<base>.contract.json` 与 `<base>.qa.json`；
-> 需要另放时用 `--workdir` 指定。
+普通失败返回非零并保留原有产物。排查选项和 QA 状态详见 [README 的参数](../README.md#cli)与[产物状态](../README.md#output)。
 
-`run.sh` 固定四步，**任一步失败即中止**，不会产出「看起来成功」的报告：
+仅含 `HH:MM:SS.mmm` 的日志通过 `--date` 补足日历日期。无日期时保留相对时长，页面钟点显示「—」。
+原始事件流中的绝对时间保留其真实时刻。具体格式与时区解释见[适配器能力矩阵](#adapter-coverage)。
 
-| 步 | 做什么 | 用的文件 | 失败后果 |
-|---|---|---|---|
-| 1 适配 | 原始日志 → 契约 JSON，并合并 sidecar | `adapters/from_timeline_md.py`、`adapters/from_web_events.py` | 中止 |
-| 2 校验 | JSON Schema 结构 + 一致性交叉对账 | `core/validate.py` | 中止（`--force` 可强行渲染，产物视为不可信） |
-| 3 渲染 | 契约 → 单文件 HTML | `viz/build.py`（内部调 `core/metrics.py` + `core/rules.py` + `viz/charts.py`） | 中止 |
-| 4 自检 | 字号 / 越界 / 压字 / 横滚 / 裁剪 / 外链 / a11y / 符号绘制 | `viz/qa_check.py`，可选 `diagram-design/scripts/self_check.py` | 中止 |
-
-调试时可分步跑：
-
-```bash
-export PYTHONDONTWRITEBYTECODE=1   # skill 目录只读时避免写 __pycache__
-S=$SKILL/scripts
-python3 $S/adapters/from_timeline_md.py --in run.md --out input.json --meta meta.json --date 2026-11-20
-python3 $S/core/validate.py input.json                # 退出码 0 才继续
-python3 $S/viz/build.py --in input.json --out out.html
-python3 $S/viz/qa_check.py out.html --json qa.json
-python3 $S/tests/regress.py                           # 41 项断言：黄金样例 + 负例 + 降级 + 门禁
-```
-
-依赖：Python 3.9+（标准库即可跑通全链路）；`jsonschema` 用于结构校验（缺失则降级为警告）；
-`playwright` 用于浏览器实测自检（缺失则 `qa_check.py` 自动退化为静态估算，并在输出里标 `mode=static`）。
-
-> `--date` 不是可选项：时间线只记录 `HH:MM:SS.mmm`，不给日期就无法还原绝对时刻，
-> 页面所有钟点会如实降级为「—」（不猜、不编）。
-
----
+<a name="input-contract"></a>
 
 ## 1. 输入数据结构要求
 
-输入是一份**契约 JSON**（`schema/run-analysis.schema.json`，`schemaVersion: "1.0"`）。
+输入是一份**契约 JSON**（`scripts/schema/run-analysis.schema.json`，`schemaVersion: "1.0"`）。
 原始日志不直接喂给渲染器：先由适配器规范化成契约，再由校验器把关。
 
 ### 1.1 四条硬规则（违反即校验失败）
@@ -183,7 +161,13 @@ python3 $S/tests/regress.py                           # 41 项断言：黄金样
 
 **`meta`**（sidecar 合并进来的非规范化信息）：`source`、`parser`、`generatedAt`、`rawEventCount`、`eventCount`、`trustBoundary[]`（原样进入页脚缺口清单）、`derived`、`timelineRef`、`pairingNote`、`clock`、`crossChecked`、`phasesInferred`、`phaseLabels`、`worksLabel`、`toolStageTotals`、`toolClaimStats`、`wasteDetail`、`wasteItems`、`risks`、`modelHistory`。
 
+<a name="adapter-coverage"></a>
+
 ### 1.4 数据来源映射（适配器能力矩阵）
+
+- Markdown 时间线从钟点和相对秒还原过程。仅有钟点时可用 `--date` 补日期，`--tz` 默认 `+08:00`。
+- 原始事件流支持 Unix 时间戳、含日期的 ISO 日期时间或纯钟点。Unix 时间戳按 UTC 解释。无时区的 ISO 日期时间和纯钟点使用 `--tz`。
+- 单个事件流使用一种时间类型。绝对时刻与纯钟点需要先统一再生成报告。`--date` 仅为纯钟点补日期。
 
 | 契约字段 | 适配器 A `from_timeline_md.py`（人可读时间线表） | 适配器 B `from_web_events.py`（原始事件流 JSONL） |
 |---|---|---|
@@ -220,6 +204,8 @@ python3 $S/tests/regress.py                           # 41 项断言：黄金样
 
 ---
 
+<a name="visual-design"></a>
+
 ## 2. 可视化要求
 
 风格定调：**极简技术风**——白底浅色、信息密度高、零装饰。所有实现细节集中在 `viz/lib.py`（设计令牌 + 图元 + CSS）与 `viz/charts.py`（10 张图）。
@@ -239,15 +225,15 @@ python3 $S/tests/regress.py                           # 41 项断言：黄金样
 | `--sans` | Geist, Noto Sans SC, PingFang SC… | 正文 |
 | `--mono` | Geist Mono, ui-monospace… | 所有数字、标识、轴标签 |
 
-字体：远程只允许一个链接 `fonts.googleapis.com/css2`（Geist + Geist Mono），中文字体走系统栈。
+在线字体样式表为 `fonts.googleapis.com/css2`，包含 Geist、Geist Mono 与 Noto Sans SC。离线时走系统字体栈。
 
-### 2.2 硬性约束（每条都有自动检查）
+### 2.2 设计约束与检查方式
 
 | # | 约束 | 强制方式 |
 |---|---|---|
 | 1 | **最小字号 16px**，含 SVG 内 `<text>` | `qa_check.py` 用浏览器实测 computed font-size；`lib.T()` 默认 16，不接受更小值 |
 | 2 | **无大标题**：顶部用 mono 标识行（`.hdr .id`）+ 元信息条（`.meta`）+ 一句导语（`.lede`）代替 H1 | 模板不生成 `<h1>`；章节标题是 `<h2>` 带 `.ix` 序号 |
-| 3 | **单文件 HTML**：CSS 内联、图表内联 SVG，无 JS、无图片、无构建 | `qa_check.py` 外链白名单只放 `fonts.googleapis.com` |
+| 3 | **单文件 HTML**：样式和图表内联，浏览使用本地字体或在线字体 | `qa_check.py` 核对字体样式表链接 |
 | 4 | **无阴影、圆角 ≤6px、线宽 1px 发丝线** | `lib.CSS` 中无 `box-shadow`；圆角令牌固定 |
 | 5 | **所有图 viewBox 宽 1440**，容器 `.fig{overflow-x:auto}` + `svg{min-width:1440px}` | 保证窄屏时字号不被等比缩小（宁可横向滚动，也不缩小文字） |
 | 6 | **强调色预算：每张图 ≤2 处焦点** | 见 2.3；焦点之外的系列一律用 ink/muted/soft 灰阶 + 斜纹 |
@@ -314,6 +300,8 @@ python3 $S/tests/regress.py                           # 41 项断言：黄金样
    （统计目标色像素数并按元素定位），不能只看 DOM 布局与视觉模型的整体印象。
 
 ---
+
+<a name="report-structure"></a>
 
 ## 3. 报告结构
 
@@ -401,6 +389,8 @@ focal 选取规则（`rules.build_header`）：① 缓存命中率（若可算�
 - 两者都**不许改数字**——页面上的数字只能来自 `metrics` 重算，`overrides` 里没有数字通道。
 
 ---
+
+<a name="analysis-rules"></a>
 
 ## 4. 分析要点
 
@@ -517,11 +507,14 @@ focal 选取规则（`rules.build_header`）：① 缓存命中率（若可算�
 
 ---
 
-## 5. QA 门禁
+<a name="qa"></a>
 
-四道门，全过才算产出。前三道是自动的，第四道是人工/视觉复核。
+## 5. 自检与回归
 
-### 5.1 门 1：契约校验 `core/validate.py`
+流水线自动运行契约校验和产物自检。浏览器可用时做实测，也可按交付要求指定 `--require-browser`。
+自动检查以 [QA 状态](../README.md#output)为准，另有可选的设计自检与本地视觉复核。
+
+### 5.1 契约校验 `core/validate.py`
 
 ```bash
 python3 scripts/core/validate.py input.json          # 退出码 0 = PASS
@@ -529,7 +522,7 @@ python3 scripts/core/validate.py input.json          # 退出码 0 = PASS
 
 | 检查族 | 代码前缀 | 级别 | 内容 |
 |---|---|---|---|
-| 结构 | `SCHEMA` | error | JSON Schema draft 2020-12 全量校验（root 禁止未知字段） |
+| 结构 | `SCHEMA` | error | 安装 `jsonschema` 时按 draft 2020-12 校验，顶层禁止未知字段 |
 | 引用完整性 | `REF-*` | error | member / work / phase 的外键必须存在 |
 | 时间域 | `TIME-*` | error | `0 ≤ start ≤ end ≤ spanSeconds`，`end ≥ start` |
 | token 域 | `TOK-*` | error | 非负整数，`cacheRead ≤ input`，`fresh = input − cacheRead`，`hitPct = cacheRead/input` |
@@ -547,51 +540,50 @@ python3 scripts/core/validate.py input.json          # 退出码 0 = PASS
 > 两边一致才说明指标层没算错——这是「第二实现」对账，不是自证。
 > 负向自测：注入 8 类错误（阶段重叠 / 命中>输入 / 幽灵成员 / span 不符 / 历史行篡改 / 非法字段 / 负时间 / 无 current 行）必须全部 exit=1。
 
-### 5.2 门 2：产物自检 `viz/qa_check.py`
+### 5.2 产物自检 `viz/qa_check.py`
 
 ```bash
 python3 scripts/viz/qa_check.py out.html --json qa.json
 ```
 
-8 项检查（见 §2.2 表）：最小字号、SVG 文本越界、SVG 文本压字、页面横向滚动、容器裁剪、外链白名单、SVG a11y、
-**图例符号是否真的被画出来**。
+浏览器模式检查最小字号、SVG 文本越界、SVG 文本压字、页面横向滚动、容器裁剪、外链白名单、SVG 可访问性和图例符号绘制。
+静态模式核对外链、SVG 可访问性，并估算文字大小及几何布局。横向滚动、容器裁剪与图例像素检查需要浏览器。
 
 - 压字判定用**浏览器实测 getBBox** + 双条件：横向重叠 > 2px 且（纵向重叠 > 8px 或 基线间距 < 10px）——
   只靠包围盒相交会把「行距紧」误报成「压字」。
 - 符号绘制核对用**逐元素截图 + 非背景像素计数**（`_blank_glyphs`）：布局框正常但符号被画到容器外时
   （见 §2.5 第 6 条），DOM 检查与视觉模型都可能放过，只有像素统计能拦住。缺 PIL 时该项自动跳过。
 
-### 5.3 门 3：图表规范自检 `diagram-design/scripts/self_check.py`
+### 5.3 可选的 diagram-design 自检
 
-`run.sh` 会自动向上查找该脚本；找不到则跳过（它是外部 skill，不属于本模板）。
+`run.sh` 会向上查找 `diagram-design/scripts/self_check.py`，也可用 `SELFCHECK` 指向已安装的脚本。
+找到时随流水线执行，检查失败则流水线失败。未安装时记录跳过。
 
-### 5.4 门 4：视觉复核（不可省略）
+<a name="visual-review"></a>
+
+### 5.4 可选的本地视觉复核
+
+修改图表布局或需要人工复核时，用安装了 Chromium 的 Playwright 捕获页面。
 
 ```bash
-# 全页截图 → 等分 6 片 → 逐片交给视觉模型复核
-python3 - <<'PY'   # Playwright: viewport 1480×1100, full_page=True
-PY
+python3 -m playwright screenshot --full-page --viewport-size "1480,1100" \
+  "file:///tmp/report.html" "/tmp/report-visual.png"
 ```
 
-复核清单：文字重叠 / 截断 / 超框、对齐、留白异常、对比度过低、图表元素错位。
-对可疑区域再拍**元素级高清图**（`device_scale_factor=2` + `element.screenshot()`）单点确认。
-已知易错点（都踩过）：右侧标注被画布裁掉、轴单位压网格线、首末点数值压 Y 轴刻度、命中率为 0 的点标注压横轴刻度、多面板末点标注互相重叠。
+将路径替换为实际报告路径，并在本地图片查看器或当前客户端的本地图片输入中打开截图。
+检查文字重叠、截断和越界，以及对齐、留白、对比度和图形错位。
+页面过长时分片查看，对可疑元素局部截图复核，必要时使用 `device_scale_factor=2`。
 
 ### 5.5 数值回归（黄金样例 `example/`）
 
-**一条命令跑完全部回归**（黄金样例 + 8 个校验负例 + 5 个降级用例 + 产物门禁，共 41 项断言）：
-
-```bash
-python3 scripts/tests/regress.py              # 浏览器实测门禁（推荐）
-python3 scripts/tests/regress.py --no-browser # 无 Playwright 时退化为静态检查
-```
+回归覆盖黄金样例、校验负例、降级用例和产物检查。安装依赖并执行 [README 的回归命令](../README.md#regression)。
 
 任何改动（阈值、指标、图、文案模板）后必须全绿；手工复核单条链路时用：
 
 ```bash
-bash scripts/run.sh --timeline scripts/example/timeline.f37d00ed.md \
-     --meta scripts/example/meta.f37d00ed.json \
-     --date 2026-11-20 --tz +08:00 --out /tmp/regress.html
+./scripts/run.sh --timeline "scripts/example/timeline.f37d00ed.md" \
+  --meta "scripts/example/meta.f37d00ed.json" \
+  --date 2026-11-20 --tz +08:00 --out "/tmp/regress.html"
 # 1) 契约回归：产物 contract.json 与 example/input.f37d00ed.json 逐字段相等（generatedAt 除外）
 # 2) 指标回归：下表数字全部一致
 # 3) 结构回归：12 节 / 23 结论 / 9 建议 / 7 浪费项 / 9 口径 / 8 缺口
@@ -623,6 +615,8 @@ bash scripts/run.sh --timeline scripts/example/timeline.f37d00ed.md \
 | 单成员 run | `members` 只留 1 个 | 并发/车队类规则不触发，不出现「N 人无任务」 |
 
 ---
+
+<a name="extensions"></a>
 
 ## 6. 扩展指南
 
@@ -672,14 +666,17 @@ bash scripts/run.sh --timeline scripts/example/timeline.f37d00ed.md \
 
 ---
 
+<a name="layout"></a>
+
 ## 7. 目录结构与职责
 
 ```
 agents-run-visual-analysis/                ← skill 根目录
-├── SKILL.md                        ← skill 入口说明：触发场景、执行流程、参数、失败路径
-├── references/TEMPLATE.md          ← 本文件：唯一规范来源
+├── SKILL.md                        ← skill 入口：适用范围、执行与验收
+├── README.md                       ← 安装、样例、命令参数与依赖
+├── references/TEMPLATE.md          ← 数据、指标、设计与自检标准
 └── scripts/
-    ├── run.sh                      ← 一键流水线（适配 → 校验 → 渲染 → 自检），任一步失败即中止
+    ├── run.sh                      ← 一键流水线（适配 → 校验 → 渲染 → 自检）
     ├── schema/run-analysis.schema.json ← 输入契约 v1.0（JSON Schema draft 2020-12，root 禁未知字段）
     ├── adapters/
     │   ├── from_timeline_md.py     ← A：人可读时间线表（7 列）→ 契约；含 infer_phases / merge_meta
@@ -693,14 +690,12 @@ agents-run-visual-analysis/                ← skill 根目录
     │   ├── lib.py                  ← 设计令牌 + 图元 + CSS + page/section/fig/stats/marks/note/table + ticks/est_w/fit_x
     │   ├── charts.py               ← 10 张图，签名统一 (M, RU, doc) → (svg, facts)；CHARTS 注册表 + render()
     │   ├── build.py                ← 装配器：R + charts → 单文件 HTML（只做排版，不新增数字与结论）
-    │   └── qa_check.py             ← 产物自检门禁（浏览器实测 8 项，无 Playwright 时退化为静态估算）
-    ├── tests/regress.py            ← 回归套件：黄金样例 + 8 校验负例 + 5 降级用例 + 产物门禁（41 项断言）
+    │   └── qa_check.py             ← 产物自检（浏览器实测，静态可降级）
+    ├── tests/                      ← 黄金样例、校验负例、降级用例与 CLI 回归
     └── example/
         ├── timeline.f37d00ed.md    ← 黄金样例原始日志（197 条逐事件时间线，适配器 A 的输入）
         ├── input.f37d00ed.json     ← 黄金样例契约（回归基准，逐字段可比）
         ├── meta.f37d00ed.json      ← 黄金样例 sidecar（run 元数据 / 历史 / 口径覆盖 / 证据 / 浪费明细）
-        ├── report.f37d00ed.html    ← 黄金样例产物（164.6 KB / 12 节 / 10 图，可直接打开对照）
-        ├── report.f37d00ed.qa.json ← 上例的门禁明细（8 项检查全过）
         └── fixture-events.jsonl    ← 27 条合成事件，用于适配器 B 与降级用例
 ```
 
@@ -716,6 +711,8 @@ adapters → 契约 JSON → core/metrics → core/rules → viz/charts → viz/
 - 三层共用 `fmt.py` 做格式化，保证「同一个数字在页面任何位置长得一样」。
 - 精度纪律：`metrics` 里百分比保留 6 位小数，**显示层的四舍五入只发生在 `fmt.pf/secs/num`**；
   绝不在指标层提前舍入（否则 Σ 会对不上）。
+
+<a name="changelog"></a>
 
 ## 8. 变更记录
 

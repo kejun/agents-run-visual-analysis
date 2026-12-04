@@ -1,5 +1,5 @@
 {
-  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ideagoal.local/schemas/run-analysis/1.0.json",
   "title": "Agent Run Analysis 输入契约 v1.0",
   "description": "run 级执行日志的规范化中间表示。所有时间字段统一为『相对 run.startedAt 的秒数』（float，>=0，保留 3 位小数即可）；所有 token 字段为绝对整数；所有比率字段为百分数（0-100）。缺失数据一律用 null 或省略，禁止用 0 填充——下游按 null 触发章节降级。",

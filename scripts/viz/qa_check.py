@@ -26,6 +26,7 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -204,29 +205,26 @@ def check(path, width=1480, use_browser=True):
     with open(path, encoding='utf-8') as f:
         src = f.read()
     res, mode = None, 'static'
+    fallback_reason = None if use_browser else '显式使用静态检查'
     if use_browser:
         try:
             from playwright.sync_api import sync_playwright
-        except Exception:
-            use_browser = False
-    if use_browser:
-        try:
+
             with sync_playwright() as p:
                 br = p.chromium.launch()
                 pg = br.new_page(viewport={'width': width, 'height': 1100})
-                pg.goto('file://' + os.path.abspath(path))
+                pg.goto(Path(path).resolve().as_uri())
                 pg.wait_for_timeout(900)
-                res = pg.evaluate(_BROWSER_JS, {'minFont': MIN_FONT, 'tol': TOL,
-                                                'oyHard': OY_HARD, 'dyLine': DY_LINE})
-                res['blankGlyphs'] = _blank_glyphs(pg)
+                measured = pg.evaluate(_BROWSER_JS, {'minFont': MIN_FONT, 'tol': TOL,
+                                                     'oyHard': OY_HARD, 'dyLine': DY_LINE})
+                measured['blankGlyphs'] = _blank_glyphs(pg)
                 br.close()
-            mode = 'browser'
+            res, mode = measured, 'browser'
         except Exception as e:                       # 浏览器不可用 → 退化
+            fallback_reason = str(e).split('\n', 1)[0] or type(e).__name__
             sys.stderr.write('[qa_check] Playwright 失败（%s），改用静态检查\n' % e)
-            use_browser = False
     if res is None:
         res = _static_checks(path, src)
-        mode = 'static'
 
     fails = []
     if res['smallFonts']:
@@ -256,25 +254,34 @@ def check(path, width=1480, use_browser=True):
                      % json.dumps(res['blankGlyphs'][:5], ensure_ascii=False))
     if res['svgCount'] == 0:
         fails.append('未发现任何内联 SVG（图表可能全部降级）')
-    return {'mode': mode, 'path': path, 'svgCount': res['svgCount'],
+    status = 'passed' if mode == 'browser' else 'degraded'
+    if fails:
+        status = 'failed'
+    return {'mode': mode, 'status': status, 'path': path, 'svgCount': res['svgCount'],
             'height': res.get('height'), 'remote': res['remote'],
-            'blankGlyphs': res.get('blankGlyphs') or [], 'fails': fails}
+            'blankGlyphs': res.get('blankGlyphs') or [], 'fails': fails,
+            'fallbackReason': fallback_reason}
 
 
 def main():
     ap = argparse.ArgumentParser(description='run 分析报告产物自检门禁')
     ap.add_argument('html', help='待检查的 HTML 文件')
     ap.add_argument('--width', type=int, default=1480, help='视口宽度（默认 1480）')
-    ap.add_argument('--no-browser', action='store_true', help='强制使用静态检查')
+    browser = ap.add_mutually_exclusive_group()
+    browser.add_argument('--no-browser', action='store_true', help='强制使用静态检查')
+    browser.add_argument('--require-browser', action='store_true', help='无法完成浏览器自检时报错')
     ap.add_argument('--json', dest='json_out', default=None, help='把完整结果写入 JSON')
     a = ap.parse_args()
     r = check(a.html, a.width, use_browser=not a.no_browser)
+    if a.require_browser and r['mode'] != 'browser':
+        r['fails'].append('要求浏览器自检，但只能执行静态检查：%s' % r['fallbackReason'])
+        r['status'] = 'failed'
     if a.json_out:
         with open(a.json_out, 'w', encoding='utf-8') as f:
             json.dump(r, f, ensure_ascii=False, indent=1)
     print('%s %s' % ('FAIL' if r['fails'] else 'PASS', r['path']))
-    print('  mode=%s svg=%s height=%s remote=%d'
-          % (r['mode'], r['svgCount'], r['height'], len(r['remote'])))
+    print('  mode=%s svg=%s height=%s remote=%d status=%s'
+          % (r['mode'], r['svgCount'], r['height'], len(r['remote']), r['status']))
     for f_ in r['fails']:
         print('  ✗ %s' % f_)
     return 1 if r['fails'] else 0

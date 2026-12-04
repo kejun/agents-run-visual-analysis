@@ -1,81 +1,69 @@
 # agents-run-visual-analysis
 
-> 想自己看效果，用自带样例跑一遍即可：
-> 
->```bash
-> scripts/run.sh --timeline scripts/example/timeline.f37d00ed.md \
-> --meta scripts/example/meta.f37d00ed.json --date 2026-11-20 --tz +08:00 \
->   --out /tmp/report.html
->   ```
+把一次 agent run 的原始日志变成可复核的单文件 HTML 运行分析报告。支持逐事件 Markdown 时间线、JSONL 或 JSON 事件流及规范化契约 JSON。
+完整样例有 12 节、10 张内联 SVG、规则化结论、优先建议和浪费清单。指标由代码重算，缺失数据按契约降级并在页脚披露。
 
-## 在 Coding Agent 中使用（最快上手）
+<a name="quick-start"></a>
 
-**第 1 步：全局安装 Skill**（装一次，所有项目可用）
+## 快速开始
 
-方式 A（推荐）：在 Coding Agent 里直接发这句提示词，由 Agent 自己完成安装
-
-```
-全局安装该 skills <你的仓库地址>
-```
-
-方式 B：手动安装到共享 skills 目录（等价手动版）
+在仓库根目录运行下面的命令。
 
 ```bash
-git clone <你的仓库地址> agents-run-visual-analysis
-mv agents-run-visual-analysis ~/.agents/skills/agents-run-visual-analysis
-# Claude Code 用 ~/.claude/skills/agents-run-visual-analysis，Codex 用 ~/.codex/skills/agents-run-visual-analysis
+report_dir="$(mktemp -d)"
+./scripts/run.sh \
+  --timeline "scripts/example/timeline.f37d00ed.md" \
+  --meta "scripts/example/meta.f37d00ed.json" \
+  --date 2026-11-20 --tz +08:00 \
+  --out "$report_dir/report.html"
 ```
 
-方式 A 下 Agent 会自行 clone 到全局 skills 目录（如 `~/.agents/skills/agents-run-visual-analysis`）并确认 `SKILL.md` 就位；
-若 Agent 问装到哪个客户端，回答「全部 / 默认共享目录」即可。
+命令通过时会在输出目录写入 HTML、契约 JSON 和 QA JSON，并打印实际路径。
+有可用的 Playwright Chromium 时做浏览器自检，否则默认做静态自检。
+样例包含 6 个成员、11 个 work、4 个阶段、83 次模型请求、72 次工具调用，墙钟 544.450 秒，缓存命中率 43.85%，加速比 1.58×。
 
-验证：`ls ~/.agents/skills/agents-run-visual-analysis` 能看到 `SKILL.md` 即安装成功（其他客户端看各自的 skills 目录）。
+## 在 Coding Agent 中安装和调用
 
-**第 2 步：输入提示词**
+| 客户端 | 用户级目录 | 当前项目目录 | 显式调用 |
+|---|---|---|---|
+| Codex | `$HOME/.agents/skills` | `.agents/skills` | `$agents-run-visual-analysis` |
+| Claude Code | `$HOME/.claude/skills` | `.claude/skills` | `/agents-run-visual-analysis` |
 
+以下以 Codex 用户级安装为例。安装 Claude Code 时将第一行改为 `skill_parent="$HOME/.claude/skills"`。
+安装当前项目时，在项目根目录将它设为表中对应的项目目录。
+
+```bash
+skill_parent="$HOME/.agents/skills"
+mkdir -p "$skill_parent"
+git clone https://github.com/kejun/agents-run-visual-analysis.git \
+  "$skill_parent/agents-run-visual-analysis"
 ```
-调用 agents-run-visual-analysis skills 将最新一次 run 生成报告
+
+Codex 可用 `/skills` 查看技能，也可输入 `$` 选择。Claude Code 可输入 `/agents-run-visual-analysis`。
+安装后用自带样例验证脚本，再用以下提示词确认客户端可调用。
+
+```text
+$agents-run-visual-analysis 用 /path/to/run.md 生成报告，日期 2026-11-20，时区 +08:00，输出到 /path/to/report.html
 ```
 
-Agent 会自动完成：判定输入形态 → 适配出契约 → 四道门校验 → 渲染单文件 HTML → 产物自检，
-然后把 P1 结论、关键量（span / 请求数 / token 命中率 / 并发加速比）、浪费与数据缺口告诉你，
-并给出报告路径（同时生成同名 `.contract.json` / `.qa.json`）。
+在 Claude Code 中，改用 `/agents-run-visual-analysis`。客户端也可根据请求自动选择技能。
 
-提示词里补齐这几项，结果会更准（不给也能跑，只是会降级）：
-
-```
-调用 agents-run-visual-analysis skills 生成报告：
-日志 /path/to/run.md，日期 2026-11-20，时区 +08:00，输出到 /path/to/files/viz/
-```
-
-| 提示词里建议带上 | 为什么 |
+| 自然语言提示示例 | 预期行为 |
 |---|---|
-| 日志/事件流路径（或直接贴内容） | 省去 Agent 猜输入形态 |
-| 日期 `--date`（+ 时区） | 日志只有 `HH:MM:SS.mmm` 时，不给则钟点全是「—」 |
-| 输出目录 | `--out` 必须可写；skill 安装目录是只读的 |
-| sidecar（成员/阶段中文标签、历史 run、模型单价） | 不给则对应章节跳过、页面不输出金额 |
+| 「复盘 `/data/run-42.jsonl`，分析模型耗时和缓存命中，出一份 HTML 报告」 | 选择此技能，从事件流生成完整报告 |
+| 「根据已附的 run 时间线生成一份报告，日志日期为 2026-11-20」 | 选择此技能，从时间线生成完整报告 |
+| 「用一句话解释为什么 token 缓存有用」 | 直接回答简短问题 |
+| 「把销售数据画成柱状图」 | 按通用图表任务处理 |
+| 「把最新一次 run 做成报告」，当前会话没有日志或已指定的来源 | 先确认日志路径或来源，再生成报告 |
 
-> 没有历史或单价数据时，「历史趋势」「成本」等节会整节跳过并在页脚声明数据缺口——这是设计行为，不是失败。
-
----
-
-把**一次 agent run 的原始日志**变成**一份可复核的单文件 HTML 运行分析报告**。
-
-- 固定 **12 节**结构 + **10 张内联 SVG 图** + 规则化结论 + P1..Pn 加权建议 + 浪费清单
-- 输入支持三种形态：逐事件 markdown 时间线 / 原始事件流 JSONL / 已规范化契约 JSON
-- 链路固定**四道门**（适配 → 契约校验 → 渲染 → 产物自检），任一门失败即中止，不会产出「看起来成功」的报告
-- 所有数字只由代码算出；缺失数据一律降级为 `null` 并在页脚声明，**不猜不填 0**
-
-完整规范（数据契约、可视化约束、报告结构、分析口径、验收门禁）见 [`SKILL.md`](SKILL.md) 与
-[`references/TEMPLATE.md`](references/TEMPLATE.md)；本文件只讲**怎么用**。
-
----
+有可读的指定来源时，按其中可核实的运行时间选择最新一条。来源或运行身份不明确时，先向用户确认。
+Agent 工作流程见 [SKILL.md](SKILL.md)，指标与格式定义见[模板规范](references/TEMPLATE.md)。
 
 ## 目录结构
 
 ```
-SKILL.md                      总体说明：流程、铁律、失败路径
-references/TEMPLATE.md        规范全文：数据契约 §1 / 可视化约束 §2 / 报告结构 §3 / 口径 §4 / 门禁 §5 / 扩展 §6
+SKILL.md                      Agent 入口：适用范围、流程、验收
+references/TEMPLATE.md        契约、可视化、报告结构、指标口径、自检与扩展
 scripts/
   run.sh                      一键流水线（推荐入口）
   adapters/
@@ -92,89 +80,69 @@ scripts/
     lib.py                    样式与图元（单一强调色、最小 16px）
     qa_check.py               门禁 4：产物自检（字号/越界/压字/横滚/裁剪/外链/a11y/符号绘制）
   schema/run-analysis.schema.json   JSON Schema draft 2020-12
-  tests/regress.py            41 项回归断言
+  tests/                      黄金样例、负例、降级、产物门禁与 CLI 回归
   example/                    黄金样例（可直接复现）
 ```
 
 ---
 
+<a name="environment"></a>
+
 ## 环境依赖
 
-| 依赖 | 是否必需 | 缺失时的行为 |
-|---|---|---|
-| Python 3.9+（标准库） | 必需 | 全链路跑不通 |
-| `jsonschema` | 可选 | 结构校验降级为警告 |
-| `playwright` | 可选 | 产物自检降级为静态估算（`mode=static`） |
-| `Pillow` | 可选 | 跳过像素级「图例符号是否真的被绘制」检查 |
+| 依赖 | 用途 |
+|---|---|
+| Bash、Python 3.9+ | 运行流水线 |
+| `jsonschema` | 建议安装以启用结构校验。生成报告时缺失会记录警告，项目回归测试需要它 |
+| `playwright` 与它安装的 Chromium | 浏览器实测布局。默认在不可用时回退到静态，`--require-browser` 则要求此检查通过 |
+| `Pillow` | 浏览器自检中的像素级图例检查。缺失时跳过该项 |
 
-macOS / Linux 均可，不依赖任何第三方 CLI。
-
----
-
-## 快速开始
-
-### 1. 判定输入形态（三选一，互斥）
-
-| 用户给的是 | 识别特征 | 参数 |
-|---|---|---|
-| 逐事件 markdown 时间线 | 表格/列表，每行一个事件，含成员、耗时、token、工具名，常带 `HH:MM:SS.mmm` | `--timeline` |
-| 原始事件流 | JSONL / JSON 数组，字段名形如 `web_events`、`agent-replay`、`ts`+`type`+`payload` | `--events` |
-| 已规范化契约 | 顶层有 `schemaVersion`、`run`、`members`、`works`、`requests` 等键 | `--contract` |
-
-拿不准就先 `head -5` 看原始内容。三者给了两个或一个都没给，`run.sh` 直接报参数错误。
-日志不是这三种形态（纯自然语言总结、只有截图）→ 不要硬凑，缺的是可解析的事件数据。
-
-### 2. 一键跑通（推荐）
+安装结构校验和测试依赖。
 
 ```bash
-bash scripts/run.sh \
-  --timeline <原始日志.md> \
-  --meta     <sidecar.json> \
-  --date     2026-11-20 --tz +08:00 \
-  --out      /tmp/report.html
+python3 -m pip install jsonschema
 ```
 
-### 3. 复现黄金样例（验证安装是否正常）
+需要浏览器与像素级检查时，继续安装 Chromium 和所需库。
 
 ```bash
-bash scripts/run.sh \
-  --timeline scripts/example/timeline.f37d00ed.md \
-  --meta     scripts/example/meta.f37d00ed.json \
-  --date     2026-11-20 --tz +08:00 \
-  --out      /tmp/rar-demo/report.html
+python3 -m pip install playwright Pillow
+python3 -m playwright install chromium
 ```
 
-预期输出（4 行）全部 PASS，退出码 0：
+## 选择输入入口
 
-```
-PASS /tmp/rar-demo/report.contract.json      error 0 · warning 0
-written /tmp/rar-demo/report.html（约 165 KB）  章节 12 个 · 结论 23 条 · 建议 9 条 · 浪费项 7 条
-PASS /tmp/rar-demo/report.html               mode=browser|static  svg=10  remote=1
-```
+| 输入形态 | 识别特征 | 参数 |
+|---|---|---|
+| 逐事件 Markdown 时间线 | 表格或列表，每行一个事件，常见 `HH:MM:SS.mmm` | `--timeline` |
+| 原始事件流 | JSONL 或 JSON 数组，常见 `ts`、`type`、`payload` | `--events` |
+| 规范化契约 | 顶层必填 `schemaVersion`、`run`、`members` | `--contract` |
 
-样例的重算口径：6 成员 / 11 works / 4 阶段 / 83 请求 / 72 工具 / span 544.450 s / 命中率 43.85% / 加速比 1.58×。
+三种入口选一。按[契约与适配器说明](references/TEMPLATE.md#input-contract)选择可解析的输入。
+运行自己的日志时，换用对应入口，并给路径加引号。只有钟点的日志通过 `--date` 恢复日期。
+时区偏移支持 `--tz +08:00` 和 `--tz -05:00`。
 
----
+<a name="cli"></a>
 
 ## 参数速查（`scripts/run.sh`）
 
 | 参数 | 必填 | 说明 |
 |---|---|---|
 | `--timeline` / `--events` / `--contract` | 三选一 | 输入形态 |
-| `--out` | **是** | 产物 HTML 路径，**必须落在可写目录** |
-| `--meta` | 否 | sidecar JSON（见下节） |
-| `--date` / `--tz` | 视日志 | 日志只有 `HH:MM:SS.mmm` 时必填，用于还原绝对时刻；跨时区再加 `--tz ±HH:MM` |
-| `--workdir` | 否 | 契约与 `qa.json` 的落盘目录，默认取 `--out` 同目录 |
-| `--title` | 否 | 页头标题 |
-| `--skip-qa` | 否 | 跳过门禁 4（**只在排查时用，交付不许用**） |
-| `--force` | 否 | 校验失败仍渲染（产物不可信，必须向用户说明） |
+| `--out FILE` | 是 | 可写目录中的 HTML 文件路径 |
+| `--meta FILE` | 否 | [sidecar JSON](#sidecar) |
+| `--date YYYY-MM-DD` | 视日志 | 为仅有钟点的日志补日期。缺少日期时按相对时间展示。事件流中的绝对时间保留其真实时刻 |
+| `--tz ±HH:MM` | 否 | 解释没有时区的钟点或日期时间，默认 `+08:00` |
+| `--workdir DIR` | 否 | 两个 JSON 的落盘目录，默认与 HTML 同目录。输入契约与待生成契约同路径时另选目录或换输出文件名 |
+| `--title TEXT` | 否 | 页头标题 |
+| `--require-browser` | 否 | 要求 Chromium 实测自检，无法执行则失败。与 `--skip-qa` 互斥 |
+| `--skip-qa` | 否 | 排查用，跳过产物自检，仍生成 QA 状态 JSON |
+| `--force` | 否 | 排查用，契约校验失败时继续渲染标有警示的 HTML，QA 状态为 `diagnostic` |
 
-`--help` 可查看全部参数。退出码：`0` 四道门全通过；`2` 参数错误或任一门失败。
+运行 `./scripts/run.sh --help` 可以查看参数。普通失败返回非零且保留原有产物。
+退出码为 0 时，仍需读取 QA JSON 的 `status` 区分完整通过、降级和排查结果。
 
-> skill 安装后目录通常只读：流水线会在 `--out` 同目录写 `<base>.contract.json` 和 `<base>.qa.json`，
-> 想另放用 `--workdir`。直接调 Python 脚本时先 `export PYTHONDONTWRITEBYTECODE=1`。
-
----
+<a name="sidecar"></a>
 
 ## sidecar（`--meta`）：补充日志里没有的信息
 
@@ -200,19 +168,28 @@ PASS /tmp/rar-demo/report.html               mode=browser|static  svg=10  remote
 
 ---
 
-## 产物
+<a name="output"></a>
 
-固定三个文件：
+## 产物
 
 | 文件 | 内容 |
 |---|---|
-| `<base>.html` | 报告本体，单文件、内联 SVG、无外部依赖（可离线打开） |
-| `<base>.contract.json` | 中间契约（审计用，可复跑 `build.py --in`） |
-| `<base>.qa.json` | 门禁 4 的自检明细 |
+| `<base>.html` | 单文件报告，CSS 与 SVG 内联。在线时可加载 Google Fonts，离线时使用本地回退字体 |
+| `<base>.contract.json` | 审计与重跑所用的契约 |
+| `<base>.qa.json` | 自检模式 `mode`、状态 `status` 与检查结果 |
 
-`run.sh` 的 stdout 已给出转述骨架：适配行（members / works / phases / requests / tools / events / history / span / clockDrift）、
-校验行（PASS + error/warning 计数 + `[i]` 提示）、渲染行（文件大小、章节数、结论与建议条数、**P1 原文**、浪费项、数据缺口）、
-自检行（`mode=browser|static`）。转述时照实说，不要加工数字；`mode=static`、`--force`、任何降级都要显式说明。
+| `status` | `mode` | 含义 |
+|---|---|---|
+| `passed` | `browser` | 浏览器自检通过 |
+| `degraded` | `static` | 静态自检通过，部分布局检查为估算，依赖浏览器的检查未执行 |
+| `skipped` | `skipped` | 使用 `--skip-qa` 跳过自检，仅供排查 |
+| `diagnostic` | `browser`、`static` 或 `skipped` | 使用 `--force` 越过契约校验失败，HTML 带警示，仅供排查 |
+
+`--force` 在输入校验通过时保留正常状态。契约校验失败后强制出的报告以 `diagnostic` 为准，即使也跳过了自检。
+产物自检的覆盖范围见[模板规范](references/TEMPLATE.md#qa)。
+
+汇报本次结果时使用日志和 QA JSON 中的实际值，给出优先建议、关键指标、数据缺口、检查状态和文件路径。
+运行失败时报告错误并保留原有文件。
 
 ---
 
@@ -220,35 +197,40 @@ PASS /tmp/rar-demo/report.html               mode=browser|static  svg=10  remote
 
 ```bash
 export PYTHONDONTWRITEBYTECODE=1
-S=scripts
+script_dir="./scripts"
 
 # 1) 适配
-python3 $S/adapters/from_timeline_md.py --in run.md --out /tmp/input.json --meta meta.json --date 2026-11-20
-#   或 python3 $S/adapters/from_web_events.py --in ev.jsonl --out /tmp/input.json --meta meta.json \
+python3 "$script_dir/adapters/from_timeline_md.py" --in run.md --out /tmp/input.json --meta meta.json --date 2026-11-20
+#   或 python3 "$script_dir/adapters/from_web_events.py" --in ev.jsonl --out /tmp/input.json --meta meta.json \
 #            [--map 字段映射] [--run-id xxx]
 
 # 2) 校验（退出码 0 才继续）
-python3 $S/core/validate.py /tmp/input.json
+python3 "$script_dir/core/validate.py" /tmp/input.json
 
 # 3) 渲染
-python3 $S/viz/build.py --in /tmp/input.json --out /tmp/out.html --no-validate
+python3 "$script_dir/viz/build.py" --in /tmp/input.json --out /tmp/out.html --no-validate
 
 # 4) 自检
-python3 $S/viz/qa_check.py /tmp/out.html --json /tmp/qa.json
+python3 "$script_dir/viz/qa_check.py" /tmp/out.html --json /tmp/qa.json
 ```
 
 ---
+
+<a name="regression"></a>
 
 ## 回归测试
 
 ```bash
-python3 scripts/tests/regress.py                # 41 项断言：黄金样例 + 8 校验负例 + 5 降级 + 产物门禁
-python3 scripts/tests/regress.py --no-browser   # 无 Playwright 时退化为静态检查（40 项，跳过浏览器项）
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/regress.py              # 完整浏览器回归，需 Chromium 和 Pillow
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/tests/regress.py --no-browser # 40 项静态回归
+python3 scripts/tests/cli.py                                         # 命令、输入边界、产物状态
 ```
 
-改了 `core/` 或 `viz/` 任何一行，回归必须仍是 **41 通过 / 0 失败**，否则不要交付。
+回归覆盖黄金样例、校验负例、数据降级、产物检查和命令行入口。修改适配、校验、渲染或入口后，运行回归并重跑[快速开始](#quick-start)。
 
 ---
+
+<a name="troubleshooting"></a>
 
 ## 常见问题
 
@@ -256,14 +238,14 @@ python3 scripts/tests/regress.py --no-browser   # 无 Playwright 时退化为静
 |---|---|---|
 | `契约校验未通过，已中止` + `SCHEMA Additional properties` | 契约里有非契约字段 | 删掉该字段或走适配器，别直接塞进契约 |
 | `TOOL-STAGE-N` / `HIST-CUR-*` | sidecar 聚合值或历史行与契约算出的不一致 | 以契约为准修 sidecar；口径确实不同就写进 `overrides.metrics` |
-| 钟点全是「—」 | 没给 `--date` | 补 `--date`（必要时 `--tz`）重跑 |
+| 仅有钟点的日志在报告中显示「—」 | 缺少日期 | 补 `--date` 和适用的 `--tz` 重跑 |
 | §09 历史趋势整节跳过 | `history` 为空 | 如实说明无历史对比，或补 sidecar `history` |
 | 工具节没有三段拆分 | 入口 A 且无 `toolStageTotals` | 降级为端到端耗时，页脚已声明 |
 | 页面没有任何金额 | 未提供 `cost.unitPrices` | 预期降级，不是错误 |
 | `qa_check` 报 `SVG 文本重叠` | 标签贴边或被相邻标签压住 | 调该图的标签锚点/避让逻辑，不要缩字号绕过 |
 | `qa_check` 报 `图例符号未被绘制` | 多列布局里用了 `text-indent` 负值悬挂缩进 | 改用 flex 悬挂缩进（`viz/lib.py` 的 `.marks li`） |
-| `mode=static` | 环境无 Playwright | 可用，但转述时必须说明字号/重叠为静态估算 |
-| `diagram-design self_check：未找到` | 同级没装 diagram-design | 可跳过，不影响其余 8 项门禁 |
+| `status=degraded` | Chromium 未能执行浏览器自检 | 说明静态检查的范围。需要浏览器实测时按[环境依赖](#environment)安装后用 `--require-browser` 重跑 |
+| `diagram-design self_check：未找到` | 环境未安装可选的 diagram-design | 继续按内置自检的状态交付 |
 
 ---
 
@@ -283,9 +265,8 @@ python3 scripts/tests/regress.py --no-browser   # 无 Playwright 时退化为静
 
 1. **数字只能由代码算出**。不许手写数值进 HTML，也不许用外部报告的数字覆盖模板算出的数字；
    外部结论只能改措辞与口径说明，且会在页脚披露。
-2. **四道门任一失败即中止**。退出码非 0 就是没产出可信报告——如实告知失败原因，别拿半成品当结果。
-   `--force` 只用于排查，用它产出的页面必须标注「校验未通过」。
+2. **以本次运行和 QA 状态验收**。普通失败保留原有产物。`diagnostic` 和 `skipped` 仅供排查，`degraded` 交付时披露限制。
 3. **缺数据 = `null`，不是 0**。对应图表自动降级或整节跳过，页脚「数据缺口」必须列出。
    宁可少画一节，不可编一个数。
-4. **产物必须过 `qa_check`**：最小字号 16px、无大标题、单一强调色每图 ≤2 处焦点，是硬约束不是审美偏好。
-5. **绝对时刻不靠猜**：只有 `HH:MM:SS.mmm` 时必须给 `--date`，否则所有钟点如实显示「—」。
+4. **依报告规范做产物自检**。最小字号 16px、页头避免大标题、单一强调色每图 ≤2 处焦点。
+5. **保留输入的时间语义**。用 `--date` 为纯钟点补日期。缺日期时如实展示相对时间或「—」。

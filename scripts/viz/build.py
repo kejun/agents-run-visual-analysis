@@ -212,13 +212,16 @@ def section_html(key, sec, M, R, doc):
 
 
 # ---------------------------------------------------------------- 主流程
-def render(doc, title=None):
+def render(doc, title=None, *, diagnostic=False):
     M = metrics.compute(doc)
     R = rules.derive(doc, M)
     ctx = R['ctx']
     title = title or 'run %s · %s 运行分析（%s）' % (
         ctx.get('runId') or '?', ctx.get('runName') or 'agent', ctx.get('runTitle') or '')
-    parts, local = [header_html(R)], []
+    parts, local = [], []
+    if diagnostic:
+        parts.append('<p class="lede" role="status"><strong>校验未通过</strong>。此报告仅供排查。</p>')
+    parts.append(header_html(R))
     for key in R['order']:
         sec = R['sections'].get(key)
         if not sec:
@@ -247,12 +250,14 @@ def main():
     ap.add_argument('--schema', default=None, help='JSON Schema 路径（默认 schema/run-analysis.schema.json）')
     ap.add_argument('--no-validate', action='store_true', help='跳过渲染前的契约校验（不建议）')
     ap.add_argument('--force', action='store_true', help='校验失败仍然渲染（仅用于排查）')
+    ap.add_argument('--diagnostic', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--quiet', action='store_true')
     a = ap.parse_args()
 
     with open(a.inp, encoding='utf-8') as f:
         doc = json.load(f)
 
+    diagnostic = a.diagnostic
     if not a.no_validate:                      # 校验不过 → 不出图
         import validate
         vr = validate.validate(doc, a.schema or validate._SCHEMA)
@@ -262,6 +267,7 @@ def main():
             for e in vr['errors'][:20]:
                 sys.stderr.write('  [E] %-16s %s\n' % (e['code'], e['msg']))
             return 2
+        diagnostic = diagnostic or not vr['ok']
         if not a.quiet:
             print('契约校验：%s（error %d · warning %d）'
                   % ('PASS' if vr['ok'] else 'FAIL(--force)', len(vr['errors']),
@@ -269,7 +275,7 @@ def main():
             for w in vr['warnings']:
                 print('  [W] %-16s %s' % (w['code'], w['msg']))
 
-    html_text, M, R, skipped = render(doc, a.title)
+    html_text, M, R, skipped = render(doc, a.title, diagnostic=diagnostic)
     os.makedirs(os.path.dirname(os.path.abspath(a.out)) or '.', exist_ok=True)
     with open(a.out, 'w', encoding='utf-8') as f:
         f.write(html_text)

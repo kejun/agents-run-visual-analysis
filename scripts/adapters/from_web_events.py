@@ -11,6 +11,10 @@ B 吃「未整理的原始事件」（如 team.sqlite → web_events 的 1361 �
 事件名与字段名因版本而异，全部通过下方 EVENT_MAP / FIELD_MAP 做候选匹配，
 可用 --map map.json 覆盖；匹配不到的事件计入 meta.derived.ignoredEvents 并在页脚声明。
 
+Unix 时间戳和完整 ISO 时间可混用。无时区的 ISO 时间按 --tz 解释。
+同一天内的 HH:MM:SS[.mmm] 可用于计算相对秒，可用 --date 补足日期，
+不能与绝对时间混用。
+
 配对规则：优先用关联 id（toolCallId / opId / requestId）；没有关联 id 时
 按 (成员, 类型) FIFO 配对。配对不上的开始/结束事件计入 unpaired 并声明缺口，
 绝不猜测时长。
@@ -27,6 +31,11 @@ import re
 import sys
 from collections import Counter, OrderedDict, defaultdict
 from datetime import datetime, timedelta, timezone
+
+if __package__:
+    from . import from_timeline_md as timeline
+else:
+    import from_timeline_md as timeline
 
 SCHEMA_VERSION = '1.0'
 PARSER_ID = 'from_web_events@1.0'
@@ -116,24 +125,32 @@ def pick(obj, keys, default=None):
     return default
 
 
-def parse_ts(v):
-    """支持 epoch 秒/毫秒、ISO 串、HH:MM:SS.mmm。返回 epoch 秒（float）。"""
-    if v is None:
+def parse_ts(value, tz='+08:00'):
+    """返回带时区的绝对时间，或日内墙钟秒数。"""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
-    if isinstance(v, (int, float)):
-        return v / 1000.0 if v > 1e11 else float(v)
-    s = str(v).strip()
-    if re.match(r'^\d+(\.\d+)?$', s):
-        f = float(s)
-        return f / 1000.0 if f > 1e11 else f
-    if re.match(r'^\d{1,2}:\d{2}:\d{2}', s):
-        m = re.match(r'^(\d{1,2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?', s)
-        h, mi, sec, fr = m.groups()
-        return int(h) * 3600 + int(mi) * 60 + int(sec) + (float('0.' + fr) if fr else 0.0)
-    s2 = s.replace('Z', '+00:00')
+    if isinstance(value, str):
+        value = value.strip()
+        clock = timeline.parse_clock(value)
+        if clock is not None:
+            return clock
     try:
-        return datetime.fromisoformat(s2).timestamp()
-    except ValueError:
+        epoch = float(value)
+    except (ValueError, OverflowError):
+        if not isinstance(value, str) or not re.search(r'[Tt ]\d{2}:?\d{2}', value):
+            return None
+        iso = value[:-1] + '+00:00' if value.endswith('Z') else value
+        try:
+            stamp = datetime.fromisoformat(iso)
+        except ValueError:
+            return None
+        if stamp.tzinfo is None:
+            return stamp.replace(tzinfo=timeline.parse_utc_offset(tz))
+        return stamp
+    try:
+        seconds = epoch / 1000.0 if abs(epoch) > 1e11 else epoch
+        return datetime.fromtimestamp(seconds, timezone.utc)
+    except (ValueError, OverflowError, OSError):
         return None
 
 
@@ -169,6 +186,7 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
             role_of[n.lower()] = role
 
     norm, ignored = [], Counter()
+    clock_count = 0
     for i, ev in enumerate(raw):
         tname, tlow = classify_role(ev, fmap)
         role = role_of.get(tlow)
@@ -178,20 +196,28 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
                 if tlow.startswith(k):
                     role = v
                     break
-        ts = parse_ts(pick(ev, fmap['ts']))
-        if ts is None:
+        try:
+            stamp = parse_ts(pick(ev, fmap['ts']), tz)
+        except ValueError as e:
+            raise SystemExit(str(e)) from e
+        if stamp is None:
             ignored['no-timestamp'] += 1
             continue
         if role is None:
             ignored[tname or 'unknown'] += 1
             continue
-        norm.append(dict(i=i, role=role, ts=ts, name=tname,
+        instant = stamp if isinstance(stamp, datetime) else None
+        clock_count += instant is None
+        norm.append(dict(i=i, role=role, ts=instant.timestamp() if instant else stamp,
+                         instant=instant, name=tname,
                          member=pick(ev, fmap['member']),
                          work=pick(ev, fmap['work']),
                          corr=pick(ev, fmap['corr']),
                          ev=ev))
     if not norm:
-        raise SystemExit('没有任何事件能匹配 EVENT_MAP；请用 --map 提供字段映射')
+        raise SystemExit('没有匹配 EVENT_MAP 且带有效时间戳的事件；请检查时间戳或用 --map 提供字段映射')
+    if 0 < clock_count < len(norm):
+        raise SystemExit('事件流混用了绝对时间戳与日内墙钟 HH:MM:SS，无法可靠确定先后；请统一时间格式')
     norm.sort(key=lambda x: (x['ts'], x['i']))
     t0 = norm[0]['ts']
     for n in norm:
@@ -331,8 +357,6 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
     span = round(norm[-1]['t'], 3)
 
     # ---------- members / phases（复用适配器 A 的推断）
-    sys.path.insert(0, __file__.rsplit('/', 1)[0])
-    from from_timeline_md import infer_phases, PHASE_LABELS, CIRCLED  # noqa: E402
     first = {}
     for n in norm:
         if n['member']:
@@ -359,7 +383,7 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
     members = [dict(id=m, label=m, role=roles.get(m, 'builder'),
                     model=best_model.get(m, (0, None))[1], kind='agent', order=i)
                for i, m in enumerate(sorted(first, key=lambda x: first[x]))]
-    phases = infer_phases([w for w in works if w.get('start') is not None and w.get('end') is not None])
+    phases = timeline.infer_phases([w for w in works if w.get('start') is not None and w.get('end') is not None])
 
     # ---------- 交付与终态
     deliv = [n for n in norm if n['role'].startswith('delivery.')]
@@ -372,13 +396,15 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
     checked = any(n['role'] == 'delivery.checked' for n in deliv) or \
         any(w.get('kind') in ('check', 'review') for w in works)
 
-    started = ended = None
-    if date:
+    started = norm[0]['instant']
+    ended = norm[-1]['instant']
+    if started is not None:
+        ended = ended.astimezone(started.tzinfo)
+    elif date:
         try:
-            off = timezone(timedelta(hours=int(tz[:3]), minutes=int(tz[0] + tz[4:])))
-            d0 = datetime.strptime(date, '%Y-%m-%d').replace(tzinfo=off)
-            started = (d0 + timedelta(seconds=t0)).isoformat(timespec='milliseconds')
-            ended = (d0 + timedelta(seconds=t0 + span)).isoformat(timespec='milliseconds')
+            d0 = datetime.strptime(date, '%Y-%m-%d').replace(tzinfo=timeline.parse_utc_offset(tz))
+            started = d0 + timedelta(seconds=t0)
+            ended = d0 + timedelta(seconds=norm[-1]['ts'])
         except ValueError as e:
             print('warn: --date/--tz 解析失败（%s）' % e, file=sys.stderr)
 
@@ -399,7 +425,8 @@ def build(path, evmap, fmap, date=None, tz='+08:00', run_id=None):
                                                 member=n['member']) for n in deliv])),
         run=dict(id=run_id, title=None, kind='squad' if len(members) > 1 else 'single',
                  taskId=None, roomId=None, commit=None, dirty=None, version=None,
-                 startedAt=started, endedAt=ended, spanSeconds=span,
+                 startedAt=started.isoformat(timespec='milliseconds') if started else None,
+                 endedAt=ended.isoformat(timespec='milliseconds') if ended else None, spanSeconds=span,
                  outcome=dict(status=status, checked=checked if status else None,
                               deliveredChars=None, artifacts=[])),
         members=members, phases=phases, works=works, requests=requests, tools=tools,
@@ -422,8 +449,8 @@ def main():
     ap.add_argument('--out', required=True)
     ap.add_argument('--map', help='事件名/字段名映射覆盖 JSON')
     ap.add_argument('--meta', help='sidecar JSON（同适配器 A）')
-    ap.add_argument('--date')
-    ap.add_argument('--tz', default='+08:00')
+    ap.add_argument('--date', help='为日内墙钟补足日期 YYYY-MM-DD')
+    ap.add_argument('--tz', default='+08:00', help='日内墙钟或无时区 ISO 时间的偏移，负值用 --tz=-05:00')
     ap.add_argument('--run-id')
     ap.add_argument('--indent', type=int, default=1)
     a = ap.parse_args()
@@ -431,9 +458,7 @@ def main():
     evmap, fmap = load_map(a.map)
     doc = build(a.src, evmap, fmap, date=a.date, tz=a.tz, run_id=a.run_id)
     if a.meta:
-        sys.path.insert(0, __file__.rsplit('/', 1)[0])
-        from from_timeline_md import merge_meta
-        doc = merge_meta(doc, json.load(open(a.meta, encoding='utf-8')))
+        doc = timeline.merge_meta(doc, json.load(open(a.meta, encoding='utf-8')))
     if not doc['run'].get('id'):
         m = re.search(r'([0-9a-f]{8})', a.src)
         doc['run']['id'] = a.run_id or (m.group(1) if m else 'unknown')

@@ -2,8 +2,8 @@
 # -*- coding: utf-8 -*-
 """模板回归测试：黄金样例 + 降级用例 + 负向用例，一条命令跑完。
 
-    python3 tests/regress.py            # 全部
-    python3 tests/regress.py --no-browser   # QA 门退化为静态估算（更快）
+    python3 scripts/tests/regress.py              # 浏览器回归
+    python3 scripts/tests/regress.py --no-browser # 静态回归
 
 覆盖：
   G  黄金样例（契约复现 / 指标数字 / 结构数字 / 图几何 / 校验正例）
@@ -244,10 +244,16 @@ def degraded(workdir):
 
 # ─────────────────────────────────────────── Q 产物门禁
 def qa(gold_html, outs, use_browser):
-    print('\n[Q] 产物门禁 qa_check（%s）' % ('browser' if use_browser else 'static'))
+    expected_mode = 'browser' if use_browser else 'static'
+    print('\n[Q] 产物门禁 qa_check（%s）' % expected_mode)
     targets = [('黄金样例', gold_html)] + outs[:3]
     for name, path in targets:
         rep = qa_check.check(path, use_browser=use_browser)
+        if rep['mode'] != expected_mode:
+            ck('Q %s 自检模式' % name, False, got=rep['mode'], want=expected_mode)
+            if use_browser:
+                print('  浏览器回归需要可运行的 Playwright Chromium；静态回归请用 --no-browser。')
+            return
         ck('Q %s 通过（svg=%s h=%s）' % (name, rep['svgCount'], rep['height']),
            not rep['fails'], got=rep['fails'])
 
@@ -260,8 +266,9 @@ def qa(gold_html, outs, use_browser):
         bp = os.path.join(os.path.dirname(gold_html), 'qa-negative-glyph.html')
         open(bp, 'w', encoding='utf-8').write(bad)
         rep = qa_check.check(bp, use_browser=True)
-        ck('Q 负例：符号未绘制能被门禁拦下', bool(rep['blankGlyphs']),
-           got=rep['fails'])
+        ck('Q 负例：符号未绘制能被门禁拦下',
+           rep['mode'] == 'browser' and bool(rep['blankGlyphs']),
+           got={'mode': rep['mode'], 'fails': rep['fails']})
 
 
 def main():

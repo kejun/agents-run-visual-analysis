@@ -74,7 +74,17 @@ def parse_clock(s):
     if not m:
         return None
     h, mi, sec, frac = m.groups()
-    return int(h) * 3600 + int(mi) * 60 + int(sec) + (float('0.' + frac) if frac else 0.0)
+    hours, minutes, seconds = int(h), int(mi), int(sec)
+    if hours > 23 or minutes > 59 or seconds > 59:
+        return None
+    return hours * 3600 + minutes * 60 + seconds + (float('0.' + frac) if frac else 0.0)
+
+
+def parse_utc_offset(value):
+    if not re.fullmatch(r'[+-](?:[01][0-9]|2[0-3]):[0-5][0-9]', value):
+        raise ValueError('--tz 需要 ±HH:MM 格式（收到 %r）' % value)
+    minutes = int(value[1:3]) * 60 + int(value[4:6])
+    return timezone(timedelta(minutes=-minutes if value.startswith('-') else minutes))
 
 
 def unwrap_clocks(vals):
@@ -326,8 +336,7 @@ def build(path, date=None, tz='+08:00'):
     started = ended = None
     if date:
         try:
-            off = timezone(timedelta(hours=int(tz[:3]), minutes=int(tz[0] + tz[4:])))
-            d0 = datetime.strptime(date, '%Y-%m-%d').replace(tzinfo=off)
+            d0 = datetime.strptime(date, '%Y-%m-%d').replace(tzinfo=parse_utc_offset(tz))
             started = (d0 + timedelta(seconds=base)).isoformat(timespec='milliseconds')
             ended = (d0 + timedelta(seconds=base + span)).isoformat(timespec='milliseconds')
         except ValueError as e:
@@ -375,37 +384,42 @@ def merge_meta(doc, meta):
         if meta.get(k) is not None:
             doc[k] = meta[k]
     for k, v in (meta.get('run') or {}).items():
+        if v is None:
+            continue
         if k == 'outcome':
             doc['run']['outcome'] = {**(doc['run'].get('outcome') or {}),
                                      **{kk: vv for kk, vv in v.items() if vv is not None}}
-        elif v is not None:
+        else:
             doc['run'][k] = v
-    for k, v in (meta.get('meta') or {}).items():
-        if v is not None:
-            doc['meta'][k] = v
+    meta_updates = {k: v for k, v in (meta.get('meta') or {}).items() if v is not None}
+    for k in ('toolStageTotals', 'toolClaimStats', 'phaseLabels'):
+        if meta.get(k) is not None:
+            meta_updates[k] = meta[k]
+    if meta_updates:
+        doc.setdefault('meta', {}).update(meta_updates)
     for wid, patch in (meta.get('worksLabel') or {}).items():
-        for w in doc['works'] or []:
+        for w in doc.get('works') or []:
             if w['id'] == wid:
                 w.update({k: v for k, v in patch.items() if v is not None})
     for m in doc['members']:
         p = (meta.get('members') or {}).get(m['id'])
         if p:
             m.update({k: v for k, v in p.items() if v is not None})
-    for k in ('toolStageTotals', 'toolClaimStats', 'phaseLabels'):
-        if meta.get(k) is not None:
-            doc['meta'][k] = meta[k]
     if meta.get('phases') is None and meta.get('phaseLabels'):
-        for p in doc['phases'] or []:
+        for p in doc.get('phases') or []:
             key = '/'.join(p.get('kinds') or [])
             if key in meta['phaseLabels']:
                 p['label'] = meta['phaseLabels'][key]
     # 时间线派生的审批统计并入 meta.derived（sidecar 可覆盖）
-    doc['meta'].setdefault('derived', {})
     tl = doc.pop('_timeline', {})
-    if meta.get('approvalWaitSeconds') is not None:
-        doc['meta']['derived']['approvalWaitSeconds'] = meta['approvalWaitSeconds']
-    if tl:
-        doc['meta']['derived'].setdefault('approvalsRequested', len(tl.get('approvals', [])))
+    wait = meta.get('approvalWaitSeconds')
+    if wait is not None or tl:
+        doc_meta = doc.setdefault('meta', {})
+        derived = doc_meta['derived'] = doc_meta.get('derived') or {}
+        if wait is not None:
+            derived['approvalWaitSeconds'] = wait
+        if tl:
+            derived.setdefault('approvalsRequested', len(tl.get('approvals', [])))
     return doc
 
 

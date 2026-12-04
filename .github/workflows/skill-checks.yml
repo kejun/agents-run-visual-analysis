@@ -1,0 +1,52 @@
+name: Skill checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: '3.9'
+          - os: macos-latest
+            python: '3.12'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install jsonschema
+      - run: python scripts/tests/regress.py --no-browser
+      - run: python scripts/tests/cli.py
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jsonschema playwright Pillow
+      - run: python -m playwright install --with-deps --only-shell chromium
+      - run: sudo apt-get install -y fonts-noto-cjk
+      - run: python scripts/tests/regress.py
+      - name: Generate and verify the documented example in Chromium
+        run: |
+          scripts/run.sh --timeline scripts/example/timeline.f37d00ed.md \
+            --meta scripts/example/meta.f37d00ed.json --date 2026-11-20 --tz +08:00 \
+            --require-browser --out "$RUNNER_TEMP/agents-run/report.html"
